@@ -3,6 +3,7 @@ dist
 dist-electron
 release
 .output
+.profile
 .wxt
 .DS_Store
 
