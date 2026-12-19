@@ -69,6 +69,17 @@ const trayOutlinePath = join(here, "../build/trayTemplateOutline.png");
 // reads it.
 app.setName("Dishylink");
 
+// A profiling run keeps its own data directory, so it neither takes the installed
+// app's single-instance lock nor writes into the history that app has recorded.
+const profileDirectory = __PROFILE__ ? process.env.DISHYLINK_PROFILE_DIR : undefined;
+if (profileDirectory) {
+  app.setPath(
+    "userData",
+    process.env.DISHYLINK_PROFILE_USER_DATA ?? join(profileDirectory, "user-data"),
+  );
+  app.setPath("logs", join(profileDirectory, "logs"));
+}
+
 // Must run before the app is ready, so it's at module load rather than in whenReady.
 registerAppProtocolScheme();
 
@@ -801,6 +812,10 @@ void app.whenReady().then(async () => {
   createTray();
   // A login-triggered launch stays in the tray (no window), so booting doesn't pop one.
   if (!app.getLoginItemSettings().wasOpenedAtLogin) createWindow();
+  if (__PROFILE__ && profileDirectory) {
+    const { startProfiler } = await import("./profiler");
+    startProfiler(profileDirectory, () => mainWindow);
+  }
 });
 
 // Lives in the tray after its window closes, so collection keeps running; quits only

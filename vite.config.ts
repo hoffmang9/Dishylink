@@ -21,6 +21,11 @@ const appVersion: string = JSON.parse(
 // The Electron host is opt-in per command (ELECTRON=1) so plain `vite` stays a
 // browser dev server — running the extension/browser build never launches a window.
 const withElectron = process.env.ELECTRON === "1";
+// A debug build for `npm run profile:desktop`: the profiler compiled in, and real
+// function names in the CPU profiles it writes. No other build carries either.
+const profiling = process.env.DISHYLINK_PROFILE_BUILD === "1";
+const profileDefine = { __PROFILE__: JSON.stringify(profiling) };
+const profileBuild = profiling ? { minify: false, sourcemap: true } : {};
 // The dish's grpc-web endpoint (port 9201) only allows CORS from its own
 // origin, so the dev server proxies it same-origin under /dishy.
 export default defineConfig(({ command }) => ({
@@ -29,6 +34,7 @@ export default defineConfig(({ command }) => ({
   // keep an absolute base.
   base: withElectron && command === "build" ? "./" : "/",
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  build: profileBuild,
   plugins: [
     react(),
     tailwindcss(),
@@ -38,7 +44,11 @@ export default defineConfig(({ command }) => ({
     ...(withElectron
       ? [
           electron({
-            main: { entry: "electron/main.ts" },
+            // Main is bundled by its own Vite run, which inherits nothing from here.
+            main: {
+              entry: "electron/main.ts",
+              vite: { define: profileDefine, build: profileBuild },
+            },
             preload: { input: "electron/preload.ts" },
           }),
         ]
