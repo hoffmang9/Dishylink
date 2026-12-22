@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { memo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence } from "motion/react";
 import type { TranslationKey } from "../../i18n";
@@ -12,11 +12,19 @@ import { NetworkIcon } from "../../assets/icons/NetworkIcon";
 import { UserIcon } from "../../assets/icons/UserIcon";
 import { PlanetIcon } from "../../assets/icons/PlanetIcon";
 import { SettingsIcon } from "../../assets/icons/SettingsIcon";
+import { UptimeIcon } from "../../assets/icons/UptimeIcon";
 
 // The `id` of each destination matches the App's panel key, which is how a
 // toolbar lights the open one.
 export type ToolbarItemId =
-  "speedtest" | "alignment" | "datausage" | "network" | "account" | "satellite" | "settings";
+  | "speedtest"
+  | "alignment"
+  | "datausage"
+  | "network"
+  | "account"
+  | "satellite"
+  | "uptime"
+  | "settings";
 
 export interface ToolbarItem {
   id: ToolbarItemId;
@@ -35,6 +43,7 @@ const TOOLBAR_ITEMS: { id: ToolbarItemId; labelKey: TranslationKey; Icon: Toolba
     { id: "network", labelKey: "navigation.network", Icon: NetworkIcon },
     { id: "account", labelKey: "navigation.account", Icon: UserIcon },
     { id: "satellite", labelKey: "navigation.satelliteView", Icon: PlanetIcon },
+    { id: "uptime", labelKey: "navigation.uptime", Icon: UptimeIcon },
     { id: "settings", labelKey: "navigation.settings", Icon: SettingsIcon },
   ];
 
@@ -44,7 +53,13 @@ interface AppToolbarProps {
   onSelect: (id: ToolbarItemId) => void;
 }
 
-export function AppToolbar({ activeId, onSelect }: AppToolbarProps) {
+/**
+ * Held back from the dashboard's once-a-second renders by `memo`, so `onSelect` has
+ * to keep its identity. More than thrift: each render of a dock tile has Motion queue
+ * cleanup for the next drawn frame, and a hidden window draws none, so those piled up
+ * by thousands an hour for as long as the window stayed out of sight.
+ */
+export const AppToolbar = memo(function AppToolbar({ activeId, onSelect }: AppToolbarProps) {
   const { t } = useTranslation();
   const toolbarStyle = useSyncExternalStore(subscribeToToolbarStyle, readToolbarStyle);
   const items: ToolbarItem[] = TOOLBAR_ITEMS.map(({ id, labelKey, Icon }) => ({
@@ -75,4 +90,4 @@ export function AppToolbar({ activeId, onSelect }: AppToolbarProps) {
       )}
     </AnimatePresence>
   );
-}
+});

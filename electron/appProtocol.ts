@@ -8,12 +8,13 @@
 
 import { protocol, net } from "electron";
 import { readFile } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
 import { join, extname, normalize, sep } from "node:path";
+import { ownAddresses } from "../core/hostNetworkIdentity";
+import { dialRouter } from "../core/routerDial";
 import { createRouterOrigins } from "../core/routerEndpoint";
 import { dishOriginFrom } from "../core/dishEndpoint";
 import { preferences } from "./preferences";
-import { recordProxiedLanBytes } from "./collector";
+import { isRouterListedByDish, recordProxiedLanBytes } from "./collector";
 
 const SCHEME = "app";
 const HOST = "bundle";
@@ -35,16 +36,11 @@ function dishOrigin(): string {
  *  build at a stand-in. Unset, the router is found by core/routerEndpoint. */
 const ROUTER_ORIGIN_OVERRIDE = process.env.ROUTER_ORIGIN ?? null;
 
-/** This host's own IPv6 addresses, which is where the router's are derived from.
- *  Read per call rather than once: a laptop that joins a different network gets
- *  a different prefix, and a value cached at startup would outlive its network. */
 const routerOrigins = createRouterOrigins(
-  () =>
-    Object.values(networkInterfaces())
-      .flat()
-      .filter((entry) => entry && entry.family === "IPv6" && !entry.internal)
-      .map((entry) => entry!.address),
+  ownAddresses,
   () => preferences().routerAddress,
+  dialRouter,
+  isRouterListedByDish,
 );
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -75,6 +71,14 @@ export function registerAppProtocolScheme(): void {
 
 /** The URL the window loads to run the built renderer over this protocol. */
 export const APP_ENTRY_URL = `${SCHEME}://${HOST}/index.html`;
+
+/**
+ * How long a dish or router call may run, all of its addresses together. The window's
+ * own deadlines stop at the app:// boundary: without one here, a silent device holds
+ * each call for the OS connect timeout (~75s), Chromium runs six at a time per host,
+ * and polls queue up in memory faster than they fail.
+ */
+const DEVICE_TIMEOUT_MS = 10_000;
 
 /**
  * Forward a renderer request to a LAN or web origin from the main process. The
@@ -137,36 +141,41 @@ async function proxy(
   chargeToRecorder = false,
 ): Promise<Response> {
   const init = await forwardable(request);
-  const send = () => net.fetch(targetUrl, init);
-  if (!chargeToRecorder) return send();
-  return chargingLanBytes(() => targetUrl, init, send);
+  if (!chargeToRecorder) return net.fetch(targetUrl, init);
+  init.signal = AbortSignal.timeout(DEVICE_TIMEOUT_MS);
+  return chargingLanBytes(
+    () => targetUrl,
+    init,
+    () => net.fetch(targetUrl, init),
+  );
 }
 
 /**
  * Forward to the router, which unlike the dish has an address another router can
- * take: try IPv4, then the IPv6 addresses derived from this host's own prefixes.
- *
- * Only a rejected fetch — nobody home — moves on to the next origin. An HTTP
- * error is the router answering, and is returned as-is.
+ * take: at IPv4 or one of the IPv6 addresses derived from this host's own
+ * prefixes, whichever is listening. An HTTP error is the router answering, and is
+ * returned as-is.
  */
 async function proxyRouter(request: Request, path: string): Promise<Response> {
   const init = await forwardable(request);
-  if (ROUTER_ORIGIN_OVERRIDE)
+  if (ROUTER_ORIGIN_OVERRIDE) {
+    init.signal = AbortSignal.timeout(DEVICE_TIMEOUT_MS);
     return chargingLanBytes(
       () => ROUTER_ORIGIN_OVERRIDE + path,
       init,
       () => net.fetch(ROUTER_ORIGIN_OVERRIDE + path, init),
     );
-  // run() may try more than one origin, so the one that answered is read back.
+  }
+  // run() picks the origin, so the one it went to is read back.
   let reachedUrl = path;
   return chargingLanBytes(
     () => reachedUrl,
     init,
     () =>
-      routerOrigins.run((origin) => {
+      routerOrigins.run((origin, timeoutMs) => {
         reachedUrl = origin + path;
-        return net.fetch(reachedUrl, init);
-      }),
+        return net.fetch(reachedUrl, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      }, DEVICE_TIMEOUT_MS),
   );
 }
 

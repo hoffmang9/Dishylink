@@ -13,6 +13,10 @@ export class GrpcWebError extends Error {
   constructor(
     public readonly grpcStatus: number,
     grpcMessage: string,
+    /** Set when the reply carried no gRPC status, whether it failed or was an
+     *  ordinary web page: whatever answered does not speak gRPC-web, so it is not
+     *  a Starlink device. */
+    public readonly httpStatus?: number,
   ) {
     super(`grpc-web call failed (status ${grpcStatus}): ${grpcMessage}`);
     this.name = "GrpcWebError";
@@ -27,8 +31,8 @@ function encodeFrame(messageBytes: Uint8Array): Uint8Array {
   return frame;
 }
 
-function parseTrailers(trailerText: string): { status: number; message: string } {
-  let status = 0;
+function parseTrailers(trailerText: string): { status: number | null; message: string } {
+  let status: number | null = null;
   let message = "";
   for (const line of trailerText.split("\r\n")) {
     const separatorIndex = line.indexOf(":");
@@ -109,12 +113,14 @@ export async function grpcWebUnaryCall(
     throw new GrpcWebError(
       httpResponse.status === 401 || httpResponse.status === 403 ? 16 : 2,
       `HTTP ${httpResponse.status}`,
+      httpResponse.status,
     );
   }
 
   const body = new Uint8Array(await httpResponse.arrayBuffer());
   reportBytes(body.length);
   let responseMessage: Uint8Array | null = null;
+  let hasGrpcStatus = headerStatus !== null;
   let readOffset = 0;
   while (readOffset + 5 <= body.length) {
     const frameFlag = body[readOffset];
@@ -129,12 +135,19 @@ export async function grpcWebUnaryCall(
       responseMessage = framePayload;
     } else if (frameFlag & TRAILERS_FRAME) {
       const trailers = parseTrailers(new TextDecoder().decode(framePayload));
-      if (trailers.status !== 0) throw new GrpcWebError(trailers.status, trailers.message);
+      if (trailers.status !== null) {
+        hasGrpcStatus = true;
+        if (trailers.status !== 0) throw new GrpcWebError(trailers.status, trailers.message);
+      }
     }
   }
 
   if (responseMessage === null) {
-    throw new GrpcWebError(2, "response contained no message frame");
+    throw new GrpcWebError(
+      2,
+      "response contained no message frame",
+      hasGrpcStatus ? undefined : httpResponse.status,
+    );
   }
   return responseMessage;
 }
