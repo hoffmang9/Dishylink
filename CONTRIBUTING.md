@@ -68,6 +68,22 @@ Tests run in Node except for a few extension files that need real IndexedDB;
 those run in headless Chromium via Playwright. `npx playwright install chromium`
 once if you haven't got it.
 
+## Profiling CPU and memory
+
+`build:profile` makes a desktop build that samples its own CPU, memory, event loop and heap;
+ordinary builds contain none of it. `profile:desktop` runs that build for a few minutes against
+stand-in devices and a seeded year of history, then prints a summary.
+
+```bash
+npm run build:profile
+npm run profile:desktop -- --scenario dashboard --minutes 5 --label before
+npm run profile:desktop -- --report before after   # compare two runs
+```
+
+The scenarios are `dashboard` (window open), `tray` (window closed) and `panels` (opens and closes
+every panel, for finding leaks). Results land in `.profile/<label>/`, including `.cpuprofile` files
+that Chrome DevTools opens. `--real` uses your own dish and router instead of the stand-ins.
+
 ## Adding or updating a translation
 
 Translation catalogs live in `src/i18n/locales`. English is the source catalog,
