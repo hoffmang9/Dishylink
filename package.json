@@ -15,6 +15,8 @@
     "dev:electron:win": "cross-env ELECTRON=1 vite",
     "build": "tsc -b && vite build",
     "build:electron": "ELECTRON=1 vite build",
+    "build:profile": "cross-env ELECTRON=1 DISHYLINK_PROFILE_BUILD=1 vite build",
+    "profile:desktop": "tsx scripts/profile/run.mts",
     "pack:mac": "rm -rf dist dist-electron release && tsc -b && ELECTRON=1 vite build && node scripts/make-icon.mjs && electron-builder --mac --publish never",
     "pack:win": "tsc -b && cross-env ELECTRON=1 vite build && electron-builder --win --publish never",
     "release:mac": "rm -rf dist dist-electron release && tsc -b && ELECTRON=1 vite build && node scripts/make-icon.mjs && electron-builder --mac --publish always",
